@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<!--
+  popup.html — Extension Popup User Interface
+  How this works:
+  Clicking the PhishGuard AI icon in Chrome's toolbar opens this small HTML page.
+  It has two tabs:
+    1. "Scanner"  -> Shows the Risk Meter, Signal Badges, 3 AI Reasons, and Feedback buttons.
+    2. "Settings" -> Lets you choose Gemini or Groq and paste your free API keys.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PhishGuard AI</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- Top Header & Navigation Tabs -->
+    <header class="header">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true">🛡️</span>
+        <div>
+          <h1>PhishGuard AI</h1>
+          <p class="subtitle">Real-time Phishing &amp; Smishing Guard</p>
+        </div>
+      </div>
+
+      <nav class="tabs" role="tablist" aria-label="Extension views">
+        <button id="tab-scanner" class="tab-btn active" role="tab" aria-selected="true">
+          Scanner
+        </button>
+        <button id="tab-settings" class="tab-btn" role="tab" aria-selected="false">
+          Settings
+        </button>
+      </nav>
+    </header>
+
+    <!-- TAB 1: SCANNER VIEW -->
+    <main id="view-scanner" class="view active">
+      <div class="scan-bar">
+        <button id="btn-scan" class="primary-btn">
+          <span id="btn-scan-text">Scan Current Page</span>
+        </button>
+      </div>
+
+      <!-- Error or Info Banner -->
+      <div id="status-banner" class="banner hidden" role="alert"></div>
+
+      <!-- Empty State (shown before first scan on a tab) -->
+      <section id="empty-state" class="card empty-state">
+        <p class="empty-title">Ready to inspect this tab</p>
+        <p class="empty-desc">
+          Open a Gmail message or any webpage, then click <strong>Scan Current Page</strong>
+          to check links, sender authenticity, DMARC, VirusTotal, and AI risk.
+        </p>
+      </section>
+
+      <!-- Results Container (hidden until scan finishes) -->
+      <div id="results-container" class="hidden">
+        <!-- Risk Meter Card -->
+        <section class="card risk-card">
+          <div class="risk-header">
+            <div>
+              <span class="label-muted">RISK SCORE</span>
+              <div class="score-row">
+                <span id="risk-score" class="risk-score">0</span>
+                <span class="score-max">/ 100</span>
+              </div>
+            </div>
+            <span id="verdict-badge" class="verdict-badge safe">Safe</span>
+          </div>
+
+          <!-- Visual Risk Meter Bar -->
+          <div class="meter-track" aria-label="Risk score meter">
+            <div id="meter-fill" class="meter-fill" style="width: 0%;"></div>
+          </div>
+          <div class="meter-scale">
+            <span>0 Safe</span>
+            <span>35 Suspicious</span>
+            <span>70+ High Risk</span>
+          </div>
+        </section>
+
+        <!-- Extracted Page / Email Summary -->
+        <section class="card summary-card">
+          <h2>Inspected Target</h2>
+          <dl class="meta-grid">
+            <dt>Sender</dt>
+            <dd id="meta-sender">—</dd>
+            <dt>Subject</dt>
+            <dd id="meta-subject">—</dd>
+            <dt>Signals</dt>
+            <dd id="meta-counts">0 links · 0 attachments</dd>
+          </dl>
+        </section>
+
+        <!-- Security Pipeline Pills -->
+        <section class="card signals-card">
+          <h2>Security Checks</h2>
+          <div class="signals-grid">
+            <div class="signal-item">
+              <span class="signal-name">Heuristics</span>
+              <span id="sig-heuristics" class="pill neutral">—</span>
+            </div>
+            <div class="signal-item">
+              <span class="signal-name">Disify Email</span>
+              <span id="sig-disify" class="pill neutral">—</span>
+            </div>
+            <div class="signal-item">
+              <span class="signal-name">SPF / DMARC</span>
+              <span id="sig-dmarc" class="pill neutral">—</span>
+            </div>
+            <div class="signal-item">
+              <span class="signal-name">VirusTotal</span>
+              <span id="sig-vt" class="pill neutral">—</span>
+            </div>
+            <div class="signal-item">
+              <span class="signal-name">AI Engine</span>
+              <span id="sig-ai" class="pill neutral">—</span>
+            </div>
+            <div class="signal-item">
+              <span class="signal-name">Web Reviews</span>
+              <span id="sig-community" class="pill neutral">—</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Explainable AI: 3 Plain-English Reasons -->
+        <section class="card reasons-card">
+          <h2>Why This Score? (Explainable AI)</h2>
+          <ol id="reasons-list" class="reasons-list"></ol>
+        </section>
+
+        <!-- Internet & Social Media Reviews -->
+        <section class="card reviews-card">
+          <h2>Internet &amp; Social Reviews</h2>
+          <p id="reviews-summary" class="reviews-summary">—</p>
+          <ul id="reviews-sources" class="reviews-sources hidden"></ul>
+        </section>
+
+        <!-- AI Attack Pattern & Spoof Screening -->
+        <section class="card patterns-card">
+          <h2>Spoof &amp; Attack Pattern Screening</h2>
+          <dl class="meta-grid">
+            <dt>Pattern</dt>
+            <dd id="pattern-type">—</dd>
+            <dt>Target</dt>
+            <dd id="pattern-target">—</dd>
+          </dl>
+          <div id="pattern-techniques" class="chip-row"></div>
+          <p id="pattern-notes" class="pattern-notes">—</p>
+        </section>
+
+        <!-- Links, Documents & Attachments Audit -->
+        <section class="card audit-card">
+          <div class="feedback-header">
+            <h2>Links &amp; Attachments Audit</h2>
+            <span id="audit-summary-badge" class="label-muted">—</span>
+          </div>
+          <ul id="audit-list" class="audit-list"></ul>
+        </section>
+
+        <!-- Human-in-the-Loop Feedback -->
+        <section class="card feedback-card">
+          <div class="feedback-header">
+            <h2>Your Feedback</h2>
+            <span id="feedback-count" class="label-muted">0 saved</span>
+          </div>
+          <div class="feedback-actions">
+            <button id="btn-mark-safe" class="feedback-btn safe-btn">✓ Mark as Safe</button>
+            <button id="btn-report-phishing" class="feedback-btn danger-btn">⚑ Report Phishing</button>
+          </div>
+          <p id="feedback-status" class="feedback-status hidden"></p>
+        </section>
+      </div>
+
+      <!-- Daily Threat Brief Newsletter (Always visible, cached once per day) -->
+      <section id="daily-brief-card" class="card brief-card">
+        <div class="brief-header">
+          <div>
+            <h2>Daily Threat Brief</h2>
+            <span id="brief-meta" class="label-muted">Loading today's brief...</span>
+          </div>
+          <button id="btn-refresh-brief" class="icon-btn" type="button" title="Refresh today's brief">↻</button>
+        </div>
+        <p id="brief-headline" class="brief-headline">Fetching latest scam &amp; attack alert...</p>
+        <p id="brief-body" class="brief-body"></p>
+        <p id="brief-tip" class="brief-tip hidden"></p>
+        <div id="brief-sources" class="brief-sources hidden"></div>
+      </section>
+    </main>
+
+    <!-- TAB 2: SETTINGS VIEW -->
+    <section id="view-settings" class="view">
+      <div class="card">
+        <h2>API Configuration</h2>
+        <p class="help-text">
+          Keys are stored locally in <code>chrome.storage.local</code> and never sent anywhere
+          except their official API endpoints.
+        </p>
+
+        <form id="settings-form" class="settings-form">
+          <label class="field">
+            <span>AI Provider</span>
+            <select id="ai-provider">
+              <option value="gemini">Google Gemini (Free Tier)</option>
+              <option value="groq">Groq — Llama 3.3 70B (Free Tier)</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Google Gemini API Key</span>
+            <div class="input-group">
+              <input id="gemini-key" type="password" placeholder="AIza..." autocomplete="off" />
+              <button type="button" class="toggle-vis" data-target="gemini-key">Show</button>
+            </div>
+          </label>
+
+          <label class="field">
+            <span>Groq API Key (optional alternative)</span>
+            <div class="input-group">
+              <input id="groq-key" type="password" placeholder="gsk_..." autocomplete="off" />
+              <button type="button" class="toggle-vis" data-target="groq-key">Show</button>
+            </div>
+          </label>
+
+          <label class="field">
+            <span>VirusTotal API Key</span>
+            <div class="input-group">
+              <input id="vt-key" type="password" placeholder="64-character hex key" autocomplete="off" />
+              <button type="button" class="toggle-vis" data-target="vt-key">Show</button>
+            </div>
+          </label>
+
+          <button type="submit" class="primary-btn">Save Settings</button>
+          <p id="settings-status" class="settings-status hidden"></p>
+        </form>
+      </div>
+
+      <div class="card guide-card">
+        <h2>Where to Get Free Keys</h2>
+        <ul class="guide-list">
+          <li><strong>Gemini:</strong> Google AI Studio → Create API Key</li>
+          <li><strong>Groq:</strong> console.groq.com → API Keys</li>
+          <li><strong>VirusTotal:</strong> virustotal.com → Profile → API Key</li>
+          <li><strong>Disify &amp; Google DoH:</strong> Free, no key required!</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="feedback-header">
+          <h2>Saved Feedback Data</h2>
+          <button id="btn-clear-feedback" class="link-btn" type="button">Clear All</button>
+        </div>
+        <p id="settings-feedback-summary" class="help-text">Loading...</p>
+      </div>
+    </section>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
