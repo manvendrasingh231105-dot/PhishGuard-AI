@@ -41,6 +41,28 @@ document.addEventListener("DOMContentLoaded", () => {
   const sigVt = document.getElementById("sig-vt");
   const sigAi = document.getElementById("sig-ai");
   const sigCommunity = document.getElementById("sig-community");
+  const sigMl = document.getElementById("sig-ml");
+  const sigAge = document.getElementById("sig-age");
+
+  // v2 elements
+  const advRoute = document.getElementById("adv-route");
+  const advQr = document.getElementById("adv-qr");
+  const advHidden = document.getElementById("adv-hidden");
+  const advBrand = document.getElementById("adv-brand");
+  const advMl = document.getElementById("adv-ml");
+  const advTime = document.getElementById("adv-time");
+  const advStatus = document.getElementById("adv-status");
+  const btnIncident = document.getElementById("btn-incident");
+  const btnGuard = document.getElementById("btn-guard");
+  const optionsForm = document.getElementById("options-form");
+  const optSmart = document.getElementById("opt-smart");
+  const optResolve = document.getElementById("opt-resolve");
+  const optTelemetry = document.getElementById("opt-telemetry");
+  const sbUrlEl = document.getElementById("sb-url");
+  const sbKeyEl = document.getElementById("sb-key");
+  const optionsStatusEl = document.getElementById("options-status");
+  const btnExportLog = document.getElementById("btn-export-log");
+  const statsSummaryEl = document.getElementById("stats-summary");
 
   const reasonsListEl = document.getElementById("reasons-list");
   const reviewsSummaryEl = document.getElementById("reviews-summary");
@@ -77,6 +99,8 @@ document.addEventListener("DOMContentLoaded", () => {
   const btnClearFeedback = document.getElementById("btn-clear-feedback");
 
   let latestReport = null;
+  let guardArmed = false;
+  let latestTabId = null;
 
   // -------------------------------------------------------------------------
   // Tab Switching
@@ -116,6 +140,58 @@ document.addEventListener("DOMContentLoaded", () => {
   function setScanningState(isScanning) {
     btnScan.disabled = isScanning;
     btnScanText.textContent = isScanning ? "Scanning page & APIs..." : "Scan Current Page";
+  }
+
+  // -------------------------------------------------------------------------
+  // v2: Advanced Detection card (ML, QR, hidden text, brand, domain age, route)
+  // -------------------------------------------------------------------------
+  function renderAdvanced(report) {
+    const ext = (report.signals && report.signals.extended) || {};
+    advStatus.classList.add("hidden");
+
+    const ml = ext.ml;
+    if (ml && ml.status === "checked") {
+      const p = Math.max(ml.pageProb || 0, ml.maxLinkProb || 0);
+      setPill(sigMl, `${Math.round(p * 100)}%`, p >= 0.75 ? "bad" : p >= 0.5 ? "warn" : "ok");
+      advMl.textContent = `${Math.round(p * 100)}% phishing (page ${ml.pageProb === null ? "n/a" : Math.round(ml.pageProb * 100) + "%"}, riskiest link ${ml.maxLinkProb === null ? "n/a" : Math.round(ml.maxLinkProb * 100) + "%"}) · ${ml.urlsScored} URLs in ${ml.latencyMs} ms`;
+    } else {
+      setPill(sigMl, "No model", "neutral");
+      advMl.textContent = "Model not installed (see ml/train_model.py)";
+    }
+
+    const ages = (ext.domainAges || []).filter((a) => a && a.status === "checked" && a.ageDays !== null);
+    if (ages.length) {
+      const youngest = ages.reduce((a, b) => (a.ageDays <= b.ageDays ? a : b));
+      setPill(sigAge, `${youngest.ageDays}d`, youngest.ageDays < 30 ? "bad" : youngest.ageDays < 90 ? "warn" : "ok");
+      sigAge.title = `${youngest.domain} registered ${youngest.created || ""}`;
+    } else {
+      setPill(sigAge, (ext.domainAges || []).length ? "Unknown" : "Skipped", "neutral");
+    }
+
+    const qr = ext.qr;
+    if (!qr) advQr.textContent = "—";
+    else if (qr.engine === "none") advQr.textContent = "No decoder (add lib/jsQR.min.js)";
+    else if (qr.codes.length === 0) advQr.textContent = `None found (${qr.scanned} images checked${qr.unreadable ? `, ${qr.unreadable} unreadable` : ""})`;
+    else advQr.textContent = `${qr.codes.length} found · ${qr.flagged} risky`;
+
+    const inj = ext.injection;
+    if (!inj) advHidden.textContent = "—";
+    else if (inj.detected) advHidden.textContent = `⚠ AI-targeted instructions found (${inj.hits.length})`;
+    else if (inj.hiddenCharCount > 0) advHidden.textContent = `${inj.hiddenCharCount} hidden characters stripped, no injection`;
+    else advHidden.textContent = "None";
+
+    const brand = ext.brand;
+    if (!brand || !brand.checked) advBrand.textContent = "Not applicable";
+    else if (brand.impersonating) advBrand.textContent = `⚠ Mimics ${brand.matches[0].brand} (wrong domain)`;
+    else advBrand.textContent = "No impersonation detected";
+
+    advRoute.textContent = ext.route ? (ext.route.route === "cloud-llm" ? "Cloud AI used" : "Decided on-device") : "—";
+    advRoute.title = ext.route ? ext.route.reason : "";
+    advTime.textContent = ext.totalLatencyMs ? `${(ext.totalLatencyMs / 1000).toFixed(1)} s total` : "—";
+
+    guardArmed = false;
+    btnGuard.disabled = !(report.armList && report.armList.length);
+    btnGuard.textContent = btnGuard.disabled ? "🛡 No risky links" : "🛡 Link Guard: off";
   }
 
   // -------------------------------------------------------------------------
@@ -190,7 +266,8 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     if (ai) {
-      if (ai.usedFallback) setPill(sigAi, "Fallback", "warn");
+      if (ai.localOnly) setPill(sigAi, "Local only", "ok");
+      else if (ai.usedFallback) setPill(sigAi, "Fallback", "warn");
       else if (ai.usedWebSearch) setPill(sigAi, "Gemini + Web", "ok");
       else setPill(sigAi, ai.provider === "groq" ? "Groq AI" : "Gemini AI", "ok");
     }
@@ -202,6 +279,8 @@ document.addEventListener("DOMContentLoaded", () => {
       else if (communityReports.status === "error") setPill(sigCommunity, "Limited", "neutral");
       else setPill(sigCommunity, "No Reports", "ok");
     }
+
+    renderAdvanced(report);
 
     // Explainable AI: 3 Plain-English Reasons
     reasonsListEl.innerHTML = "";
@@ -381,10 +460,24 @@ document.addEventListener("DOMContentLoaded", () => {
         );
       }
 
-      // 1. Inject content.js into the active tab (safe to call repeatedly)
+      latestTabId = activeTab.id;
+
+      // 1. Inject the content scripts (safe to call repeatedly). jsQR is optional: if
+      //    lib/jsQR.min.js is missing the QR scanner falls back to the native BarcodeDetector.
+      try {
+        await chrome.scripting.executeScript({ target: { tabId: activeTab.id }, files: ["lib/jsQR.min.js"] });
+      } catch {
+        // jsQR not bundled — fine
+      }
       await chrome.scripting.executeScript({
         target: { tabId: activeTab.id },
-        files: ["content.js"]
+        files: [
+          "content/sanitizer.js",
+          "content/qr.js",
+          "content/brand.js",
+          "content/interceptor.js",
+          "content.js"
+        ]
       });
 
       // 2. Ask content.js to extract the page/email content
@@ -408,12 +501,53 @@ document.addEventListener("DOMContentLoaded", () => {
       }
 
       renderReport(analysisResp.report);
+      await setGuard(true);
     } catch (err) {
       showBanner(err instanceof Error ? err.message : "Unexpected error while scanning.");
     } finally {
       setScanningState(false);
     }
   }
+
+  // Click-time guard: arm / disarm the in-page link interceptor for the scanned tab
+  async function setGuard(on) {
+    if (!latestReport || latestTabId === null) return;
+    const items = (latestReport.armList || []).slice(0, 60);
+    if (!items.length) return;
+    try {
+      const resp = await chrome.tabs.sendMessage(latestTabId, on
+        ? { type: "ARM_INTERCEPTOR", items }
+        : { type: "DISARM_INTERCEPTOR" });
+      guardArmed = Boolean(on && resp && resp.ok);
+      btnGuard.textContent = guardArmed ? `🛡 Link Guard: ON (${items.length})` : "🛡 Link Guard: off";
+    } catch {
+      guardArmed = false;
+      btnGuard.textContent = "🛡 Re-scan to arm guard";
+    }
+  }
+  btnGuard.addEventListener("click", async () => {
+    if (latestTabId === null) {
+      const [t] = await chrome.tabs.query({ active: true, currentWindow: true });
+      latestTabId = t ? t.id : null;
+    }
+    await setGuard(!guardArmed);
+  });
+
+  btnIncident.addEventListener("click", async () => {
+    if (!latestReport) return;
+    btnIncident.disabled = true;
+    try {
+      const resp = await chrome.runtime.sendMessage({ type: "BUILD_INCIDENT_REPORT", report: latestReport });
+      if (!resp || !resp.ok) throw new Error(resp?.error || "Could not build incident report.");
+      await chrome.tabs.create({ url: chrome.runtime.getURL(`report.html?id=${encodeURIComponent(resp.id)}`) });
+    } catch (err) {
+      advStatus.textContent = err instanceof Error ? err.message : "Could not build incident report.";
+      advStatus.style.color = "var(--warn)";
+      advStatus.classList.remove("hidden");
+    } finally {
+      btnIncident.disabled = false;
+    }
+  });
 
   btnScan.addEventListener("click", scanCurrentTab);
 
@@ -459,6 +593,7 @@ document.addEventListener("DOMContentLoaded", () => {
     feedbackStatusEl.classList.remove("hidden");
 
     await refreshFeedbackCounts();
+    chrome.runtime.sendMessage({ type: "TELEMETRY_FEEDBACK", label, report: latestReport }).catch(() => {});
   }
 
   btnMarkSafe.addEventListener("click", () => saveUserFeedback("safe"));
@@ -497,6 +632,63 @@ document.addEventListener("DOMContentLoaded", () => {
     settingsStatusEl.textContent = "Settings saved locally to chrome.storage.local!";
     settingsStatusEl.classList.remove("hidden");
     setTimeout(() => settingsStatusEl.classList.add("hidden"), 3000);
+  });
+
+  // v2 options (smart escalation, redirect resolving, optional Supabase telemetry)
+  async function loadOptions() {
+    const o = await chrome.storage.local.get(["smartEscalation", "resolveOnClick", "telemetryOptIn", "supabaseUrl", "supabaseKey"]);
+    optSmart.checked = o.smartEscalation !== false;
+    optResolve.checked = o.resolveOnClick !== false;
+    optTelemetry.checked = Boolean(o.telemetryOptIn);
+    sbUrlEl.value = o.supabaseUrl || "";
+    sbKeyEl.value = o.supabaseKey || "";
+    const { scanStats } = await chrome.storage.local.get(["scanStats"]);
+    const { threatLog = [] } = await chrome.storage.local.get(["threatLog"]);
+    statsSummaryEl.textContent = scanStats
+      ? `${scanStats.total} scans · ${scanStats.high} high risk · ${scanStats.suspicious} suspicious · ${scanStats.safe} safe (${threatLog.length} events logged)`
+      : "No scans recorded yet.";
+  }
+
+  optionsForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    let msg = "Options saved.";
+    let telemetryOn = optTelemetry.checked;
+    const url = sbUrlEl.value.trim().replace(/\/+$/, "");
+    if (telemetryOn) {
+      if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(url) || !sbKeyEl.value.trim()) {
+        telemetryOn = false;
+        optTelemetry.checked = false;
+        msg = "Telemetry stays OFF: enter a valid https://<project>.supabase.co URL and the anon key.";
+      } else {
+        const granted = await chrome.permissions.request({ origins: [`${url}/*`] });
+        if (!granted) {
+          telemetryOn = false;
+          optTelemetry.checked = false;
+          msg = "Telemetry stays OFF: permission to contact your Supabase project was not granted.";
+        }
+      }
+    }
+    await chrome.storage.local.set({
+      smartEscalation: optSmart.checked,
+      resolveOnClick: optResolve.checked,
+      telemetryOptIn: telemetryOn,
+      supabaseUrl: url,
+      supabaseKey: sbKeyEl.value.trim()
+    });
+    optionsStatusEl.textContent = msg;
+    optionsStatusEl.classList.remove("hidden");
+    setTimeout(() => optionsStatusEl.classList.add("hidden"), 4500);
+  });
+
+  btnExportLog.addEventListener("click", async () => {
+    const resp = await chrome.runtime.sendMessage({ type: "EXPORT_THREAT_LOG" });
+    if (!resp || !resp.ok) return;
+    const blob = new Blob([JSON.stringify(resp.log, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `phishguard-threat-log-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   });
 
   // Show/Hide toggles for API key fields
@@ -573,7 +765,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // Initial Load: Restore Settings, Feedback Count, Brief, & Cached Tab Scan
   // -------------------------------------------------------------------------
   async function init() {
-    await Promise.all([loadSettings(), refreshFeedbackCounts(), loadDailyBrief(false)]);
+    await Promise.all([loadSettings(), loadOptions(), refreshFeedbackCounts(), loadDailyBrief(false)]);
 
     try {
       const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });

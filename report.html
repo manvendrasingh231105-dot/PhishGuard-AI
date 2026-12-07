@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PhishGuard AI — Incident Report</title>
+  <link rel="stylesheet" href="report.css" />
+</head>
+<body>
+  <main class="page" id="page">
+    <header class="top">
+      <div>
+        <h1>🛡 Phishing Incident Report</h1>
+        <p class="muted" id="meta-line">Loading…</p>
+      </div>
+      <div class="actions no-print">
+        <button id="btn-json" class="btn">⬇ Download JSON</button>
+        <button id="btn-print" class="btn">🖨 Print / Save as PDF</button>
+        <button id="btn-copy" class="btn">✉ Copy abuse e-mail</button>
+      </div>
+    </header>
+
+    <section class="card" id="summary"></section>
+
+    <section class="card">
+      <h2>Indicators of Compromise (defanged)</h2>
+      <h3>URLs</h3><ul id="ioc-urls" class="mono-list"></ul>
+      <h3>Domains</h3>
+      <div class="table-wrap"><table id="ioc-domains"><thead><tr><th>Domain</th><th>Registered</th><th>Age (days)</th><th>Registrar</th><th>Abuse contact</th></tr></thead><tbody></tbody></table></div>
+      <h3>Sender</h3><p class="mono" id="ioc-sender">—</p>
+      <h3>QR payloads</h3><ul id="ioc-qr" class="mono-list"></ul>
+      <h3>Files &amp; SHA-256</h3>
+      <div class="table-wrap"><table id="ioc-files"><thead><tr><th>Name</th><th>Risk</th><th>Detected type</th><th>SHA-256</th><th>VT</th></tr></thead><tbody></tbody></table></div>
+    </section>
+
+    <section class="card">
+      <h2>Detection evidence</h2>
+      <ol id="evidence"></ol>
+      <h3>Score breakdown</h3>
+      <ul id="adjustments"></ul>
+      <h3>MITRE ATT&amp;CK mapping</h3>
+      <ul id="mitre"></ul>
+    </section>
+
+    <section class="card no-print-break">
+      <h2>E-mail header analysis (optional)</h2>
+      <p class="muted">Browsers cannot read raw headers. In Gmail choose ⋮ → <em>Show original</em>, copy the headers and paste them here to add the originating IP and SPF/DKIM/DMARC results to this report.</p>
+      <textarea id="headers" rows="6" placeholder="Received: from mail.example.com (203.0.113.9) ..."></textarea>
+      <div class="actions no-print"><button id="btn-parse" class="btn">Parse headers</button></div>
+      <div id="header-result" class="mono"></div>
+    </section>
+
+    <section class="card">
+      <h2>Recommended actions</h2>
+      <ul id="actions"></ul>
+      <h2>Where to report</h2>
+      <ul id="contacts"></ul>
+      <p class="muted" id="limits"></p>
+    </section>
+  </main>
+  <script src="report.js"></script>
+</body>
+</html>

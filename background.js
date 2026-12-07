@@ -15,6 +15,16 @@
  *            verdict, and 3 plain-English reasons for the user)
  */
 
+// v2 modules (classic service worker => importScripts). Order matters: features before ml/intel.
+importScripts(
+  "modules/features.js",
+  "modules/ml.js",
+  "modules/intel.js",
+  "modules/extended.js",
+  "modules/report.js",
+  "modules/telemetry.js"
+);
+
 // ---------------------------------------------------------------------------
 // Helper Utilities
 // ---------------------------------------------------------------------------
@@ -380,6 +390,24 @@ function inspectAttachments(pageData, combinedText) {
       }
     }
 
+    // 5. Magic-byte check: the file's real type (from its first bytes) contradicts its name
+    if (item.magic) {
+      const claimsDocOrImage = /\.(pdf|docx?|xlsx?|pptx?|jpe?g|png|gif|txt|csv|rtf)$/i.test(name);
+      if (claimsDocOrImage && (item.magic === "pe_executable" || item.magic === "elf_executable")) {
+        issues.push(`File content is actually an executable program (type spoofing: named "${name}")`);
+        riskLevel = "Dangerous";
+        attachmentScore += 40;
+      } else if (/\.(pdf|jpe?g|png|gif|docx?|xlsx?)$/i.test(name) && item.magic === "html_or_svg") {
+        issues.push("File content is actually HTML/SVG (smuggling) despite its document/image name");
+        riskLevel = "Dangerous";
+        attachmentScore += 30;
+      } else if (/\.pdf$/i.test(name) && item.magic !== "pdf" && item.magic !== "unknown") {
+        issues.push(`File claims to be a PDF but its bytes identify it as ${item.magic.replace(/_/g, " ")}`);
+        if (riskLevel !== "Dangerous") riskLevel = "Suspicious";
+        attachmentScore += 20;
+      }
+    }
+
     if (issues.length > 0) {
       riskyNames.push(name);
       findings.push(`Attachment/document "${name}": ${issues[0]}.`);
@@ -390,6 +418,7 @@ function inspectAttachments(pageData, combinedText) {
       mimeType: item.mimeType || null,
       url: item.url || null,
       sha256: item.sha256 || null,
+      magic: item.magic || null,
       riskLevel,
       issues
     });
@@ -743,7 +772,7 @@ async function checkDmarcRecord(domain) {
 // Stage 4: VirusTotal API v3 — URL, Domain & Attachment File Hash Checks
 // ---------------------------------------------------------------------------
 
-function selectUrlsForVirusTotal(pageData, heuristics) {
+function selectUrlsForVirusTotal(pageData, heuristics, ml) {
   const candidates = [];
   const seen = new Set();
 
@@ -768,6 +797,7 @@ function selectUrlsForVirusTotal(pageData, heuristics) {
   for (const r of heuristics.redirectTargets || []) addCandidate(r);
   for (const ipUrl of heuristics.ipLinks) addCandidate(ipUrl);
   for (const shortUrl of heuristics.shortenedLinks) addCandidate(shortUrl);
+  for (const l of (ml && ml.topLinks) || []) if (l.prob >= 0.5) addCandidate(l.href);
 
   // Add document download links on the page
   for (const doc of heuristics.attachmentAudit || []) {
@@ -1024,27 +1054,40 @@ async function checkCommunityReports(domain, senderEmail) {
 // Stage 5: Explainable AI (Google Gemini with Search Grounding, or Groq)
 // ---------------------------------------------------------------------------
 
-function buildAiPrompt(pageData, heuristics, disify, dmarc, virusTotal, communityReports, useWebSearch = false) {
-  const securityContext = {
+function buildAiPrompt(pageData, heuristics, disify, dmarc, virusTotal, communityReports, useWebSearch = false, extended = null) {
+  // TRUSTED: values computed by this extension and by third-party APIs.
+  const trustedContext = {
     sourceType: pageData.sourceType,
-    url: pageData.url,
-    senderEmail: pageData.senderEmail,
-    senderDisplayName: pageData.senderDisplayName || null,
-    subject: pageData.subject,
-    attachments: pageData.attachments,
-    attachmentAudit: heuristics.attachmentAudit || [],
-    flaggedLinks: heuristics.flaggedLinks || [],
+    attachmentAudit: (heuristics.attachmentAudit || []).map((a) => ({ riskLevel: a.riskLevel, issues: a.issues, detectedType: a.magic || null })),
+    flaggedLinkReasons: (heuristics.flaggedLinks || []).map((f) => ({ host: f.host, reason: f.reason, severity: f.severity })),
     pageSignals: pageData.pageSignals || {},
-    sampleLinks: (pageData.links || []).slice(0, 15),
-    bodyExcerpt: (pageData.bodyText || "").slice(0, 2200),
     technicalFindings: {
       heuristicScore: heuristics.score,
       heuristicFindings: heuristics.findings,
       disify,
       dmarcAndSpf: dmarc,
       virusTotal,
-      communityReports
+      communityReports,
+      onDeviceMl: extended && extended.ml && extended.ml.status === "checked"
+        ? { pageProbability: extended.ml.pageProb, maxLinkProbability: extended.ml.maxLinkProb }
+        : "not available",
+      qrCodes: extended && extended.qr ? { decoded: extended.qr.codes.length, flagged: extended.qr.flagged } : "none",
+      hiddenTextInjectionDetected: Boolean(extended && extended.injection && extended.injection.detected),
+      brandImpersonation: extended && extended.brand && extended.brand.impersonating ? extended.brand.matches : "none",
+      domainAgeDays: extended ? (extended.domainAges || []).filter((a) => a && a.status === "checked").map((a) => ({ domain: a.domain, ageDays: a.ageDays })) : []
     }
+  };
+
+  // UNTRUSTED: scraped from the page/e-mail, so an attacker controls every character.
+  const untrustedContent = {
+    url: pageData.url,
+    senderEmail: pageData.senderEmail,
+    senderDisplayName: pageData.senderDisplayName || null,
+    subject: pageData.subject,
+    attachments: pageData.attachments,
+    sampleLinks: (pageData.links || []).slice(0, 15),
+    bodyExcerpt: (pageData.bodyText || "").slice(0, 2200),
+    hiddenTextSamples: extended && extended.injection ? extended.injection.samples : []
   };
 
   const webSearchInstruction = useWebSearch
@@ -1053,7 +1096,7 @@ function buildAiPrompt(pageData, heuristics, disify, dmarc, virusTotal, communit
 
   return [
     "You are a senior cybersecurity threat-intelligence analyst acting as an Explainable AI assistant.",
-    "Screen the webpage/email for: (1) phishing/smishing/malware risk, (2) public user reviews or harm reports on the internet/social media, and (3) prior reports, similar brand spoofs, spam campaigns, and patterned attack technologies (such as AiTM reverse-proxy kits, HTML smuggling, credential-harvesting clones, typosquatting, CAPTCHA gates, or cross-domain form theft).",
+    "Screen the webpage/email for: (1) phishing/smishing/malware risk, (2) public user reviews or harm reports on the internet/social media, and (3) prior reports, similar brand spoofs, spam campaigns, and patterned attack technologies (such as AiTM reverse-proxy kits, HTML smuggling, credential-harvesting clones, typosquatting, CAPTCHA gates, QR-code phishing, or cross-domain form theft).",
     "Return ONLY valid JSON matching this exact schema:",
     "{",
     '  "risk_score": <integer from 0 to 100>,',
@@ -1061,7 +1104,7 @@ function buildAiPrompt(pageData, heuristics, disify, dmarc, virusTotal, communit
     '  "reasons": [<string 1>, <string 2>, <string 3>],',
     '  "web_reviews_summary": "<1-2 plain-English sentences summarizing what users/reviews/social media on the internet say about this site or sender, or noting that no negative user reports were found>",',
     '  "threat_patterns": {',
-    '    "attack_type": "<short label like \'None Detected\', \'Brand Spoof / Typosquat\', \'Credential Harvesting\', \'Smishing Lure\', \'AiTM / Proxy Phish\', \'HTML Smuggling\', or \'Spam Campaign\'>",',
+    '    "attack_type": "<short label like \'None Detected\', \'Brand Spoof / Typosquat\', \'Credential Harvesting\', \'Smishing Lure\', \'AiTM / Proxy Phish\', \'HTML Smuggling\', \'QR Code Phishing\', or \'Spam Campaign\'>",',
     '    "spoofed_target": "<impersonated brand/service name or \'None\'>",',
     '    "techniques": [<up to 4 short tags of observed/matching attack techniques or technologies>],',
     '    "pattern_notes": "<1-2 plain-English sentences explaining whether this matches known prior reports, ongoing spoof/spam campaigns, or patterned attack techniques>"',
@@ -1072,9 +1115,13 @@ function buildAiPrompt(pageData, heuristics, disify, dmarc, virusTotal, communit
     webSearchInstruction,
     "- Ground your screening strictly in observed content, page signals, technical findings, and verified search/community results.",
     "- Output raw JSON only with no markdown formatting or extra commentary.",
+    ...PGExtended.UNTRUSTED_RULES,
     "",
-    "DATA TO ANALYZE:",
-    JSON.stringify(securityContext, null, 2)
+    "TRUSTED TECHNICAL DATA:",
+    JSON.stringify(trustedContext, null, 2),
+    "",
+    "UNTRUSTED PAGE CONTENT:",
+    PGExtended.wrapUntrusted(untrustedContent)
   ].join("\n");
 }
 
@@ -1198,7 +1245,7 @@ async function callGeminiEndpoint(prompt, apiKey, enableSearchGrounding) {
   };
 }
 
-async function runGeminiAnalysis(pageData, heuristics, disify, dmarc, virusTotal, communityReports, apiKey) {
+async function runGeminiAnalysis(pageData, heuristics, disify, dmarc, virusTotal, communityReports, apiKey, extended = null) {
   // Try live Google Search Grounding first so Gemini inspects internet/social reviews
   try {
     const groundedPrompt = buildAiPrompt(
@@ -1208,7 +1255,8 @@ async function runGeminiAnalysis(pageData, heuristics, disify, dmarc, virusTotal
       dmarc,
       virusTotal,
       communityReports,
-      true
+      true,
+      extended
     );
     return await callGeminiEndpoint(groundedPrompt, apiKey, true);
   } catch (groundedErr) {
@@ -1220,7 +1268,8 @@ async function runGeminiAnalysis(pageData, heuristics, disify, dmarc, virusTotal
       dmarc,
       virusTotal,
       communityReports,
-      false
+      false,
+      extended
     );
     const result = await callGeminiEndpoint(standardPrompt, apiKey, false);
     result.groundingNote = groundedErr.message;
@@ -1369,37 +1418,75 @@ function buildDeterministicFallback(heuristics, disify, dmarc, virusTotal, commu
 // Main Pipeline Orchestrator
 // ---------------------------------------------------------------------------
 
+/** Picks up to 3 domains worth an RDAP age lookup (skips big brands & free webmail). */
+function pickAgeTargets(pageData, heuristics, targetDomain) {
+  const out = [];
+  const skip = new Set(FREE_WEBMAIL_DOMAINS);
+  for (const list of Object.values(PGFeatures.BRAND_OFFICIAL)) for (const d of list) skip.add(d);
+  const add = (host) => {
+    if (!host || out.length >= 3) return;
+    const reg = PGFeatures.registrableDomain(String(host).toLowerCase());
+    if (!reg.includes(".") || skip.has(reg) || out.includes(reg) || /^\d+\.\d+\.\d+\.\d+$/.test(reg)) return;
+    out.push(reg);
+  };
+  if (!pageData.isGmail) add(pageData.pageDomain);
+  if (pageData.senderEmail) add(pageData.senderEmail.split("@")[1]);
+  for (const f of heuristics.flaggedLinks || []) { try { add(new URL(f.href).hostname); } catch { /* skip */ } }
+  if (out.length === 0 && targetDomain) add(targetDomain);
+  return out;
+}
+
 async function analyzePage(pageData, tabId) {
-  // Load user's saved API keys from chrome.storage.local
+  const scanStartedAt = Date.now();
+
+  // Load user's saved API keys & options from chrome.storage.local
   const settings = await chrome.storage.local.get([
     "aiProvider",
     "geminiApiKey",
     "groqApiKey",
-    "vtApiKey"
+    "vtApiKey",
+    "smartEscalation"
   ]);
 
   const aiProvider = settings.aiProvider || "gemini";
   const geminiApiKey = (settings.geminiApiKey || "").trim();
   const groqApiKey = (settings.groqApiKey || "").trim();
   const vtApiKey = (settings.vtApiKey || "").trim();
+  const smartEscalation = settings.smartEscalation !== false;
 
-  // Stage 1: Local Heuristics
+  // Stage 1: Local Heuristics (instant, offline)
   const heuristics = runLocalHeuristics(pageData);
+  const heuristicsOnlyScore = heuristics.score;
+
+  // Stage 1b: On-device ML (offline, ~ms). Runs first so VirusTotal can prioritise ML-suspicious URLs.
+  const mlPageUrl = pageData.isGmail ? null : pageData.url;
+  const ml = await PGML.scorePage(mlPageUrl, (pageData.links || []).map((l) => l.href));
 
   // Determine the best domain to check for DMARC and community reviews
   const senderDomain = pageData.senderEmail ? pageData.senderEmail.split("@")[1] : null;
   const targetDomain = senderDomain || pageData.pageDomain;
 
   // Pick top URLs for VirusTotal
-  const vtUrls = selectUrlsForVirusTotal(pageData, heuristics);
+  const vtUrls = selectUrlsForVirusTotal(pageData, heuristics, ml);
+  const ageTargets = pickAgeTargets(pageData, heuristics, targetDomain);
 
-  // Run Stages 2, 3, 4, and 4b in parallel using Promise.all for speed!
-  const [disify, dmarc, virusTotal, communityReports] = await Promise.all([
+  // Stages 2, 3, 4, 4b + domain age run in parallel for speed
+  const [disify, dmarc, virusTotal, communityReports, domainAges] = await Promise.all([
     checkDisify(pageData.senderEmail),
     checkDmarcRecord(targetDomain),
     checkVirusTotal(vtUrls, heuristics.attachmentAudit, targetDomain, vtApiKey),
-    checkCommunityReports(targetDomain, pageData.senderEmail)
+    checkCommunityReports(targetDomain, pageData.senderEmail),
+    Promise.all(ageTargets.map((d) => PGIntel.lookupDomainAge(d)))
   ]);
+
+  // Stage 1c: fold ML + QR + hidden-text + brand + domain-age evidence into the score
+  const extended = PGExtended.assessExtended(pageData, heuristics, ml, domainAges);
+  extended.domainAges = domainAges;
+  extended.heuristicsOnlyScore = heuristicsOnlyScore;
+
+  // Hybrid gate: only ambiguous cases are escalated to the cloud LLM
+  const route = PGExtended.shouldEscalateToLlm(heuristics, ml, dmarc, virusTotal, smartEscalation, extended);
+  extended.route = route;
 
   // Stage 5: Explainable AI (Gemini with Google Search Grounding, or Groq)
   const activeAiKey = aiProvider === "groq" ? groqApiKey : geminiApiKey;
@@ -1408,10 +1495,16 @@ async function analyzePage(pageData, tabId) {
     provider: aiProvider,
     usedFallback: false,
     usedWebSearch: false,
+    localOnly: false,
+    route: route.route,
     note: ""
   };
 
-  if (!activeAiKey) {
+  if (!route.escalate) {
+    aiStatus.localOnly = true;
+    aiStatus.note = `Resolved on-device (${route.reason}); cloud AI not called.`;
+    aiResult = buildDeterministicFallback(heuristics, disify, dmarc, virusTotal, communityReports, aiStatus.note);
+  } else if (!activeAiKey) {
     aiStatus.usedFallback = true;
     aiStatus.note = `Add a free ${aiProvider === "groq" ? "Groq" : "Gemini"} API key in Settings to enable deep AI & web review analysis.`;
     aiResult = buildDeterministicFallback(
@@ -1432,7 +1525,8 @@ async function analyzePage(pageData, tabId) {
           dmarc,
           virusTotal,
           communityReports,
-          false
+          false,
+          extended
         );
         aiResult = await runGroqAnalysis(prompt, activeAiKey);
       } else {
@@ -1443,7 +1537,8 @@ async function analyzePage(pageData, tabId) {
           dmarc,
           virusTotal,
           communityReports,
-          activeAiKey
+          activeAiKey,
+          extended
         );
       }
       aiStatus.usedWebSearch = Boolean(aiResult.usedWebSearch);
@@ -1461,6 +1556,9 @@ async function analyzePage(pageData, tabId) {
     }
   }
 
+  // Output-side prompt-injection guard: an injected "Safe" can never survive
+  aiResult = PGExtended.guardAiVerdict(aiResult, extended.injection);
+
   // Merge clickable sources from Gemini Web Search Grounding + Reddit/HN matches
   const combinedSources = [];
   const seenSourceUrls = new Set();
@@ -1475,6 +1573,11 @@ async function analyzePage(pageData, tabId) {
     });
     if (combinedSources.length >= 6) break;
   }
+
+  // Indicators of compromise + links the click-time guard should block
+  const iocs = PGReport.buildIocs(pageData, heuristics, extended, dmarc, virusTotal, domainAges);
+  const armList = PGExtended.buildArmList(pageData, heuristics, ml, virusTotal);
+  extended.totalLatencyMs = Date.now() - scanStartedAt;
 
   const report = {
     scannedAt: new Date().toISOString(),
@@ -1505,12 +1608,15 @@ async function analyzePage(pageData, tabId) {
       summary: aiResult.web_reviews_summary,
       sources: combinedSources
     },
+    iocs,
+    armList,
     signals: {
       heuristics,
       disify,
       dmarc,
       virusTotal,
       communityReports,
+      extended,
       ai: aiStatus
     }
   };
@@ -1523,6 +1629,7 @@ async function analyzePage(pageData, tabId) {
     await chrome.storage.local.set({ lastScanByTab: map });
   }
 
+  await PGTelemetry.recordScan(report);
   return report;
 }
 
@@ -1773,6 +1880,39 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       );
 
     // Return true to keep the message channel open while async work completes
+    return true;
+  }
+
+  if (message && message.type === "RESOLVE_LINK") {
+    PGIntel.resolveLink(String(message.href || ""))
+      .then((result) => sendResponse({ ok: true, result }))
+      .catch((err) => sendResponse({ ok: false, error: err instanceof Error ? err.message : "Resolve failed." }));
+    return true;
+  }
+
+  if (message && message.type === "BUILD_INCIDENT_REPORT") {
+    (async () => {
+      const incident = PGReport.buildIncidentReport(message.report);
+      const store = await chrome.storage.local.get(["incidentReports"]);
+      const all = store.incidentReports || {};
+      all[incident.report_id] = incident;
+      const ids = Object.keys(all);
+      if (ids.length > 20) for (const id of ids.slice(0, ids.length - 20)) delete all[id];
+      await chrome.storage.local.set({ incidentReports: all });
+      return incident.report_id;
+    })()
+      .then((id) => sendResponse({ ok: true, id }))
+      .catch((err) => sendResponse({ ok: false, error: err instanceof Error ? err.message : "Could not build report." }));
+    return true;
+  }
+
+  if (message && message.type === "TELEMETRY_FEEDBACK") {
+    PGTelemetry.recordFeedback(message.label, message.report || {}).then(() => sendResponse({ ok: true }));
+    return true;
+  }
+
+  if (message && message.type === "EXPORT_THREAT_LOG") {
+    PGTelemetry.exportLog().then((log) => sendResponse({ ok: true, log }));
     return true;
   }
 

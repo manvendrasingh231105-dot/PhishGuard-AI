@@ -123,7 +123,35 @@
               <span class="signal-name">Web Reviews</span>
               <span id="sig-community" class="pill neutral">—</span>
             </div>
+            <div class="signal-item">
+              <span class="signal-name">On-Device ML</span>
+              <span id="sig-ml" class="pill neutral">—</span>
+            </div>
+            <div class="signal-item">
+              <span class="signal-name">Domain Age</span>
+              <span id="sig-age" class="pill neutral">—</span>
+            </div>
           </div>
+        </section>
+
+        <!-- v2: Advanced Detection (QR, hidden text, brand DOM, hybrid route) -->
+        <section class="card advanced-card">
+          <div class="feedback-header">
+            <h2>Advanced Detection</h2>
+            <span id="adv-route" class="label-muted">—</span>
+          </div>
+          <dl class="meta-grid adv-list">
+            <dt>QR codes</dt><dd id="adv-qr">—</dd>
+            <dt>Hidden text</dt><dd id="adv-hidden">—</dd>
+            <dt>Brand look-alike</dt><dd id="adv-brand">—</dd>
+            <dt>ML probability</dt><dd id="adv-ml">—</dd>
+            <dt>Scan time</dt><dd id="adv-time">—</dd>
+          </dl>
+          <div class="feedback-actions">
+            <button id="btn-incident" class="feedback-btn danger-btn" type="button">📄 Incident Report</button>
+            <button id="btn-guard" class="feedback-btn safe-btn" type="button" disabled>🛡 Link Guard: off</button>
+          </div>
+          <p id="adv-status" class="feedback-status hidden"></p>
         </section>
 
         <!-- Explainable AI: 3 Plain-English Reasons -->
@@ -236,6 +264,47 @@
           <button type="submit" class="primary-btn">Save Settings</button>
           <p id="settings-status" class="settings-status hidden"></p>
         </form>
+      </div>
+
+      <div class="card">
+        <h2>Detection Options</h2>
+        <form id="options-form" class="settings-form">
+          <label class="check-field">
+            <input id="opt-smart" type="checkbox" checked />
+            <span><strong>Smart escalation</strong> — only send ambiguous pages to the cloud AI (needs the on-device model installed; saves quota &amp; improves privacy).</span>
+          </label>
+          <label class="check-field">
+            <input id="opt-resolve" type="checkbox" checked />
+            <span><strong>Resolve redirects</strong> in the click-time warning (contacts the link's server once, without cookies, only after you click a blocked link).</span>
+          </label>
+          <hr class="divider" />
+          <label class="check-field">
+            <input id="opt-telemetry" type="checkbox" />
+            <span><strong>Share anonymous threat telemetry</strong> to <em>your own</em> Supabase project (domain, verdict, score, attack type only — never page text, e-mails or full URLs).</span>
+          </label>
+          <label class="field">
+            <span>Supabase project URL</span>
+            <input id="sb-url" type="text" placeholder="https://xxxx.supabase.co" autocomplete="off" />
+          </label>
+          <label class="field">
+            <span>Supabase anon (public) key</span>
+            <div class="input-group">
+              <input id="sb-key" type="password" placeholder="eyJ..." autocomplete="off" />
+              <button type="button" class="toggle-vis" data-target="sb-key">Show</button>
+            </div>
+          </label>
+          <button type="submit" class="primary-btn">Save Options</button>
+          <p id="options-status" class="settings-status hidden"></p>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="feedback-header">
+          <h2>Local Threat Log</h2>
+          <button id="btn-export-log" class="link-btn" type="button">Export JSON</button>
+        </div>
+        <p id="stats-summary" class="help-text">Loading...</p>
+        <p class="help-text">Open <code>dashboard/index.html</code> and load this file to chart it, or connect the dashboard to Supabase for live data.</p>
       </div>
 
       <div class="card guide-card">

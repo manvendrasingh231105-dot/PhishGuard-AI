@@ -1,0 +1,130 @@
+{
+  "n_train": 196044,
+  "n_test": 39326,
+  "accuracy": 0.9937445964501856,
+  "precision": 0.9930113371641559,
+  "recall": 0.9879480840543882,
+  "f1": 0.9904732398729765,
+  "fpr": 0.0034114168751421424,
+  "roc_auc": 0.9972541792667942,
+  "confusion": {
+    "tp": 12788,
+    "fp": 90,
+    "tn": 26292,
+    "fn": 156
+  },
+  "feature_importance": [
+    {
+      "feature": "is_https",
+      "importance": 0.3694
+    },
+    {
+      "feature": "num_special_chars",
+      "importance": 0.1238
+    },
+    {
+      "feature": "digit_ratio_url",
+      "importance": 0.1082
+    },
+    {
+      "feature": "num_digits_host",
+      "importance": 0.0728
+    },
+    {
+      "feature": "url_length",
+      "importance": 0.0614
+    },
+    {
+      "feature": "entropy_path",
+      "importance": 0.0373
+    },
+    {
+      "feature": "num_dots",
+      "importance": 0.0367
+    },
+    {
+      "feature": "path_length",
+      "importance": 0.0307
+    },
+    {
+      "feature": "entropy_host",
+      "importance": 0.0294
+    },
+    {
+      "feature": "num_subdomains",
+      "importance": 0.0291
+    },
+    {
+      "feature": "path_depth",
+      "importance": 0.0282
+    },
+    {
+      "feature": "host_length",
+      "importance": 0.0217
+    },
+    {
+      "feature": "num_hyphens_host",
+      "importance": 0.0192
+    },
+    {
+      "feature": "longest_host_token",
+      "importance": 0.0143
+    },
+    {
+      "feature": "risky_tld",
+      "importance": 0.0127
+    },
+    {
+      "feature": "num_suspicious_words",
+      "importance": 0.0031
+    },
+    {
+      "feature": "brand_in_host_not_official",
+      "importance": 0.0009
+    },
+    {
+      "feature": "num_query_params",
+      "importance": 0.0008
+    },
+    {
+      "feature": "query_length",
+      "importance": 0.0003
+    },
+    {
+      "feature": "is_shortener",
+      "importance": 0.0001
+    },
+    {
+      "feature": "brand_in_path_not_official",
+      "importance": 0.0001
+    },
+    {
+      "feature": "has_ip_host",
+      "importance": 0.0
+    },
+    {
+      "feature": "has_at_symbol",
+      "importance": 0.0
+    },
+    {
+      "feature": "has_punycode",
+      "importance": 0.0
+    },
+    {
+      "feature": "has_port",
+      "importance": 0.0
+    },
+    {
+      "feature": "double_slash_in_path",
+      "importance": 0.0
+    },
+    {
+      "feature": "num_percent_encodings",
+      "importance": 0.0
+    },
+    {
+      "feature": "has_embedded_url",
+      "importance": 0.0
+    }
+  ]
+}

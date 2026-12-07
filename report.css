@@ -1,0 +1,18 @@
+:root { --bg:#f5f6f8; --card:#fff; --text:#1c1d21; --muted:#667; --danger:#b3261e; --warn:#a35b00; --safe:#1a7f37; --border:#e1e3e8; }
+@media (prefers-color-scheme: dark) { :root { --bg:#14151a; --card:#1d1f26; --text:#e8e9ee; --muted:#9aa; --border:#2e313b; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+.page { max-width: 920px; margin: 0 auto; padding: 24px 16px 60px; }
+.top { display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; align-items:flex-start; }
+h1 { margin:0 0 4px; font-size:22px; } h2 { margin:0 0 8px; font-size:16px; } h3 { margin:16px 0 6px; font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); }
+.card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px 18px; margin-top:14px; }
+.muted { color:var(--muted); } .mono, .mono-list { font-family: ui-monospace, Consolas, monospace; font-size:12.5px; word-break:break-all; }
+.mono-list { padding-left:18px; margin:4px 0; }
+.btn { font:inherit; padding:8px 12px; border:1px solid var(--border); border-radius:8px; background:var(--card); color:var(--text); cursor:pointer; margin-left:6px; }
+.btn:hover { border-color: var(--muted); }
+.badge { display:inline-block; padding:2px 10px; border-radius:99px; font-weight:600; font-size:13px; }
+.badge.high { background:#fde7e5; color:var(--danger); } .badge.sus { background:#fff1da; color:var(--warn); } .badge.safe { background:#dff3e4; color:var(--safe); }
+.kv { display:grid; grid-template-columns: 150px 1fr; gap:4px 12px; margin:8px 0 0; } .kv dt { color:var(--muted); } .kv dd { margin:0; word-break:break-word; }
+.table-wrap { overflow-x:auto; } table { border-collapse:collapse; width:100%; font-size:12.5px; } th,td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--border); vertical-align:top; word-break:break-all; } th { color:var(--muted); font-weight:600; }
+textarea { width:100%; font:12px ui-monospace,Consolas,monospace; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px; }
+@media print { body { background:#fff; color:#000; } .no-print { display:none !important; } .card { break-inside: avoid; border-color:#bbb; } :root { --card:#fff; --text:#000; --border:#bbb; --muted:#444; } }

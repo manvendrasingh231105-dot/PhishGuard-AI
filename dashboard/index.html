@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PhishGuard AI — Threat Telemetry Dashboard</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--text:#1c1d21;--muted:#667;--border:#e1e3e8;--accent:#3b5bdb}
+@media (prefers-color-scheme:dark){:root{--bg:#14151a;--card:#1d1f26;--text:#e8e9ee;--muted:#9aa;--border:#2e313b}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,sans-serif}
+.wrap{max-width:1100px;margin:0 auto;padding:20px 16px 60px}h1{font-size:22px;margin:0 0 4px}.muted{color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px 16px}
+.grid{display:grid;gap:14px;margin-top:14px}.kpis{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}.two{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
+.kpi b{display:block;font-size:28px}input,button{font:inherit;padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--text)}
+button{cursor:pointer}button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}.row input{flex:1;min-width:200px}
+table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-bottom:1px solid var(--border);text-align:left}
+canvas{max-height:280px}#msg{margin-top:8px}
+</style></head>
+<body><div class="wrap">
+<h1>🛡 PhishGuard AI — Threat Telemetry</h1>
+<p class="muted">Data source: your Supabase project (live) or a JSON file exported from the extension (Settings → Local Threat Log → Export JSON).</p>
+<div class="card">
+  <div class="row"><input id="sb-url" placeholder="https://xxxx.supabase.co" /><input id="sb-key" type="password" placeholder="anon public key" />
+  <button class="primary" id="btn-load">Load from Supabase</button></div>
+  <div class="row"><input type="file" id="file" accept="application/json" /><button id="btn-demo">Use demo data</button></div>
+  <p id="msg" class="muted"></p>
+</div>
+<div class="grid kpis">
+  <div class="card kpi"><span class="muted">Threats detected</span><b id="k-total">–</b></div>
+  <div class="card kpi"><span class="muted">High risk</span><b id="k-high">–</b></div>
+  <div class="card kpi"><span class="muted">Average risk score</span><b id="k-avg">–</b></div>
+  <div class="card kpi"><span class="muted">Decided on-device</span><b id="k-local">–</b></div>
+</div>
+<div class="grid two">
+  <div class="card"><h3>Threats over time</h3><canvas id="c-time"></canvas></div>
+  <div class="card"><h3>By attack vector</h3><canvas id="c-vec"></canvas></div>
+  <div class="card"><h3>Top impersonated brands</h3><canvas id="c-brand"></canvas></div>
+  <div class="card"><h3>Community-reported phishing domains</h3><table id="t-dom"><thead><tr><th>Domain</th><th>Reports</th></tr></thead><tbody></tbody></table></div>
+</div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="aggregate.js"></script>
+<script src="dashboard.js"></script>
+</body></html>

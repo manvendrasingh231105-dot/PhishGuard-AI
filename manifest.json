@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "PhishGuard AI — Phishing & Smishing Detector",
-  "version": "1.0.0",
-  "description": "Real-time phishing email, smishing, and malicious link detector combining local heuristics, Disify, DMARC, VirusTotal, and Gemini/Groq AI.",
+  "name": "PhishGuard AI — Phishing, Quishing & Smishing Detector",
+  "version": "2.0.0",
+  "description": "Real-time phishing, QR-phishing and smishing defence: on-device ML, heuristics, DMARC, RDAP domain age, VirusTotal, click-time link guard and Gemini/Groq explainable AI.",
   "permissions": [
     "storage",
     "activeTab",
@@ -15,7 +15,8 @@
     "https://www.reddit.com/*",
     "https://hn.algolia.com/*",
     "https://generativelanguage.googleapis.com/*",
-    "https://api.groq.com/*"
+    "https://api.groq.com/*",
+    "https://rdap.org/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -33,5 +34,11 @@
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
+  },
+  "optional_host_permissions": [
+    "https://*.supabase.co/*"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
   }
 }

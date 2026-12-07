@@ -88,6 +88,56 @@ if (!window.__phishGuardContentLoaded) {
   }
 
   /**
+   * Identifies a file's real type from its first bytes ("magic numbers"), so a .pdf that is
+   * really a Windows executable (MZ header) or an HTML page can be caught regardless of its name.
+   */
+  function sniffMagic(bytes) {
+    const b = bytes;
+    if (b.length >= 2 && b[0] === 0x4d && b[1] === 0x5a) return "pe_executable";
+    if (b.length >= 4 && b[0] === 0x7f && b[1] === 0x45 && b[2] === 0x4c && b[3] === 0x46) return "elf_executable";
+    if (b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04) return "zip_container";
+    if (b.length >= 4 && b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46) return "pdf";
+    if (b.length >= 4 && b[0] === 0xd0 && b[1] === 0xcf && b[2] === 0x11 && b[3] === 0xe0) return "ole_legacy_office";
+    if (b.length >= 4 && b[0] === 0x52 && b[1] === 0x61 && b[2] === 0x72 && b[3] === 0x21) return "rar";
+    if (b.length >= 4 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "png";
+    if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "jpeg";
+    if (b.length >= 4 && b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38) return "gif";
+    const head = new TextDecoder("utf-8", { fatal: false }).decode(b.slice(0, 64)).trimStart().toLowerCase();
+    if (/^(<!doctype html|<html|<script|<svg|<\?xml)/.test(head)) return "html_or_svg";
+    return "unknown";
+  }
+
+  // At most 5 same-origin downloads are fingerprinted per scan (keeps scans fast and polite).
+  let fingerprintBudget = 5;
+
+  /**
+   * Downloads a SAME-ORIGIN file (e.g. a Gmail attachment, using the user's own session),
+   * hashes it locally with SHA-256 and sniffs its magic bytes. Bytes never leave the browser;
+   * only the hash is later looked up on VirusTotal.
+   */
+  async function fingerprintSameOriginFile(url) {
+    if (!url || fingerprintBudget <= 0) return null;
+    let parsed;
+    try { parsed = new URL(url, window.location.href); } catch { return null; }
+    if (parsed.origin !== window.location.origin) return null;
+    fingerprintBudget -= 1;
+    try {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 8000);
+      const resp = await fetch(parsed.href, { credentials: "include", signal: ctl.signal });
+      clearTimeout(timer);
+      if (!resp.ok) return null;
+      const declared = Number(resp.headers.get("content-length") || 0);
+      if (declared > 15 * 1024 * 1024) return null;
+      const buf = await resp.arrayBuffer();
+      if (buf.byteLength > 15 * 1024 * 1024) return null;
+      return { sha256: await sha256Hex(buf), magic: sniffMagic(new Uint8Array(buf.slice(0, 64))), size: buf.byteLength };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Finds potential attachment or downloadable document details on a general webpage,
    * including <a download>, file-extension links, <embed>/<object>, and <input type="file">.
    */
@@ -126,11 +176,13 @@ if (!window.__phishGuardContentLoaded) {
       }
 
       if (downloadAttr && downloadAttr.trim()) {
+        const fp = await fingerprintSameOriginFile(a.href);
         addDetail({
           name: downloadAttr.trim(),
           mimeType: a.getAttribute("type") || null,
           url: a.href,
-          sha256: null,
+          sha256: fp ? fp.sha256 : null,
+          magic: fp ? fp.magic : null,
           source: "download_link"
         });
         continue;
@@ -140,11 +192,13 @@ if (!window.__phishGuardContentLoaded) {
         const url = new URL(a.href, window.location.href);
         const lastSegment = decodeURIComponent(url.pathname.split("/").pop() || "");
         if (lastSegment && riskyOrDocExtensions.test(lastSegment)) {
+          const fp = await fingerprintSameOriginFile(url.href);
           addDetail({
             name: lastSegment,
             mimeType: a.getAttribute("type") || null,
             url: url.href,
-            sha256: null,
+            sha256: fp ? fp.sha256 : null,
+            magic: fp ? fp.magic : null,
             source: "document_link"
           });
         }
@@ -243,10 +297,10 @@ if (!window.__phishGuardContentLoaded) {
         ? bodyContainers[bodyContainers.length - 1]
         : document.body;
 
-    const bodyText = (activeBodyEl.innerText || "")
-      .replace(/\s+\n/g, "\n")
-      .trim()
-      .slice(0, 4000);
+    // Visible text only: hidden/white-on-white/zero-size text is separated out so it can be
+    // reported as evidence (and can never reach the AI prompt as a prompt-injection).
+    const sanitized = window.__pgSanitizer.sanitizeTextTree(activeBodyEl, 4000);
+    const bodyText = sanitized.visibleText;
 
     // 4. Links inside the active email body (avoids Gmail navigation sidebar links)
     const links = extractLinks(activeBodyEl);
@@ -269,7 +323,13 @@ if (!window.__phishGuardContentLoaded) {
           const name = parts[1].trim();
           const mimeType = parts[0] ? parts[0].trim() : null;
           const url = parts.length >= 3 ? parts.slice(2).join(":").trim() : null;
-          detailMap.set(name, { name, mimeType, url, sha256: null, source: "gmail_attachment" });
+          const fp = await fingerprintSameOriginFile(url);
+          detailMap.set(name, {
+            name, mimeType, url,
+            sha256: fp ? fp.sha256 : null,
+            magic: fp ? fp.magic : null,
+            source: "gmail_attachment"
+          });
           continue;
         }
       }
@@ -307,7 +367,12 @@ if (!window.__phishGuardContentLoaded) {
       bodyText,
       links,
       attachments: attachmentDetails.map((d) => d.name),
-      attachmentDetails
+      attachmentDetails,
+      hiddenContent: {
+        hiddenCharCount: sanitized.hiddenCharCount,
+        samples: sanitized.hiddenSamples,
+        injectionHits: sanitized.injectionHits
+      }
     };
   }
 
@@ -343,10 +408,8 @@ if (!window.__phishGuardContentLoaded) {
     const subject =
       document.title?.trim() || (h1 ? h1.innerText.trim() : window.location.hostname);
 
-    const bodyText = (mainContent?.innerText || document.body?.innerText || "")
-      .replace(/\s+\n/g, "\n")
-      .trim()
-      .slice(0, 4000);
+    const sanitized = window.__pgSanitizer.sanitizeTextTree(mainContent || document.body, 4000);
+    const bodyText = sanitized.visibleText;
 
     const attachmentDetails = await extractGeneralAttachments(document);
 
@@ -361,7 +424,12 @@ if (!window.__phishGuardContentLoaded) {
       bodyText,
       links: extractLinks(document),
       attachments: attachmentDetails.map((d) => d.name),
-      attachmentDetails
+      attachmentDetails,
+      hiddenContent: {
+        hiddenCharCount: sanitized.hiddenCharCount,
+        samples: sanitized.hiddenSamples,
+        injectionHits: sanitized.injectionHits
+      }
     };
   }
 
@@ -448,9 +516,33 @@ if (!window.__phishGuardContentLoaded) {
    * otherwise uses the general webpage extractor.
    */
   async function extractActivePageData() {
+    fingerprintBudget = 5;
     const isGmail = window.location.hostname === "mail.google.com";
     const data = isGmail ? await extractGmailData() : await extractGeneralPageData();
     data.pageSignals = extractPageSignals();
+
+    // Quishing: decode QR codes in images/canvases and treat decoded URLs as links to analyse.
+    try {
+      let qrRoot = document;
+      if (isGmail) {
+        const bodies = Array.from(document.querySelectorAll(".a3s.aiL, .a3s")).filter(isElementVisible);
+        if (bodies.length) qrRoot = bodies[bodies.length - 1];
+      }
+      data.qr = await window.__pgQr.scanQrCodes(qrRoot);
+      for (const code of data.qr.codes) {
+        if ((code.kind === "url" || code.kind === "url-no-scheme") && data.links.length < 120) {
+          const href = code.kind === "url" ? code.payload : "http://" + code.payload;
+          data.links.push({ href, text: "[QR code]", qr: true });
+        }
+      }
+    } catch (e) {
+      data.qr = { engine: "none", scanned: 0, unreadable: 0, codes: [], error: String(e && e.message || e) };
+    }
+
+    // Visual brand-impersonation cues (not meaningful on the webmail UI itself).
+    if (!isGmail) {
+      try { data.brandCues = await window.__pgBrand.collectBrandCues(); } catch (e) { data.brandCues = null; }
+    }
     return data;
   }
 

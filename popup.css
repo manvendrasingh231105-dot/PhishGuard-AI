@@ -643,3 +643,11 @@ body {
   font-weight: 600;
   cursor: pointer;
 }
+
+
+/* ---- v2 additions ---- */
+.adv-list dd { word-break: break-word; }
+.check-field { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; line-height: 1.4; margin-bottom: 8px; }
+.check-field input { margin-top: 3px; }
+.divider { border: 0; border-top: 1px solid var(--border, #e3e5ea); margin: 10px 0; }
+button:disabled { opacity: 0.55; cursor: not-allowed; }
