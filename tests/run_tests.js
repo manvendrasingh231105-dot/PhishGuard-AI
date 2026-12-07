@@ -94,7 +94,7 @@ function makeFetch(log, { rdapDays = 5, aiScore = 10 } = {}) {
   else {
     const log2 = [];
     const env2 = createExtensionContext({ modelPath, fetch: makeFetch(log2, { rdapDays: 4000 }), storage: { geminiApiKey: "AIzaFAKE" } });
-    const clean = urlPageData("https://github.com/docs/getting-started");
+    const clean = urlPageData("https://www.google.com");
     clean.bodyText = "Documentation";
     const r2 = await env2.get("analyzePage")(clean, 1);
     ok(r2.signals.ai.localOnly === true && !log2.some((l) => l.includes("generativelanguage")), "obviously safe page decided on-device, zero LLM calls");

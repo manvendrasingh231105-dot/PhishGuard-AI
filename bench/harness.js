@@ -6,6 +6,7 @@
 "use strict";
 const fs = require("fs");
 const path = require("path");
+const { pathToFileURL } = require("url");
 const vm = require("vm");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -17,7 +18,7 @@ function createExtensionContext(opts = {}) {
 
   const chrome = {
     runtime: {
-      getURL: (p) => "file://" + path.join(ROOT, p),
+      getURL: (p) => pathToFileURL(path.join(ROOT, p)).href,
       onMessage: { addListener() {} },
       sendMessage: async () => ({})
     },

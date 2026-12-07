@@ -20,9 +20,9 @@ Vanilla JS, zero build tools. v2 adds QR-phishing detection, an on-device ML mod
 ## Setup
 
 1. **QR decoder (once):** run `sh get_jsqr.sh`, or download <https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.min.js> into `lib/jsQR.min.js`. Without it the scanner falls back to the browser's `BarcodeDetector`, which Chrome on Windows/Linux often lacks.
-2. **ML model (once):** get a labelled URL dataset (e.g. UCI *PhiUSIIL Phishing URL* — full URLs for both classes), then
+2. **ML model (once):** download a labelled URL dataset (e.g. UCI *PhiUSIIL Phishing URL* — full URLs for both classes) separately; the 54 MB dataset is not tracked in this repository. For PhiUSIIL, save its CSV as `data/phiusiil.csv`, then run
    `pip install scikit-learn numpy` and
-   `python ml/train_model.py --data data.csv --url-col URL --label-col label --phish-value 0`
+   `python ml/train_model.py --data data/phiusiil.csv --url-col URL --label-col label --phish-value 0`
    (PhiUSIIL uses label 0 for phishing; for a plain `url,label` CSV with 1 = phishing omit those flags).
    This writes `model/url_rf.json`, `ml/out/metrics.json` and the held-out `ml/out/test_split.csv`. Needs Node on PATH (it reuses `modules/features.js`). With `pip install skl2onnx` it also writes `model/url_rf.onnx` (optional, not used by the extension).
    Without a model the extension still works; the ML pill shows "No model".
